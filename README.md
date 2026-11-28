@@ -11,6 +11,11 @@ Monstr is a full-stack STORJ log monitoring platform. The asynchronous FastAPI b
 - Production build of the client served directly by the Python backend
 - Prepared to run in Docker (multi-stage Dockerfile included)
 - Modern React stack (Vite, TypeScript, Zustand) with testing via Vitest and Testing Library
+- Optional Relative Upload panel for comparing selected nodes against saved reference nodes
+
+### Relative upload panel
+
+Enable **Relative Upload** in Settings and select one or more reference nodes in the panel header. The reference selection is saved in the browser independently from the dashboard's node selection. The table compares selected dashboard nodes with the combined reference upload rate over the last hour, four hours, and 24 hours. Rates use successful logged normal and repair upload bytes divided by the full window duration, including idle time; missing transfer totals are treated as zero recorded bytes. A zero reference rate has no defined percentage and displays `—`. Each window reuses the existing grouped-transfer totals method and is requested sequentially, so its server cutoff can differ slightly from the other windows. Existing grouping can omit partial buckets at window boundaries.
 
 ## Project Structure
 

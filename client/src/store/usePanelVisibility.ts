@@ -34,6 +34,7 @@ interface PanelVisibilityState {
 
 const DEFAULT_PANELS: Record<string, boolean> = {
   nodeCompare: true,
+  relativeUpload: false,
   reputations: true,
   actualPerformance: true,
   satelliteTraffic: true,

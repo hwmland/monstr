@@ -174,6 +174,14 @@ const Settings: FC = () => {
                 <label className="settings__item">
                   <input
                     type="checkbox"
+                    checked={panels.relativeUpload ?? false}
+                    onChange={() => togglePanel("relativeUpload")}
+                  />
+                  <span>Relative Upload</span>
+                </label>
+                <label className="settings__item">
+                  <input
+                    type="checkbox"
                     checked={panels.satelliteTraffic ?? true}
                     onChange={() => togglePanel("satelliteTraffic")}
                   />

@@ -283,6 +283,101 @@ select.button option:disabled {
   font-weight: 600;
 }
 
+.relative-upload-picker {
+  position: relative;
+}
+
+.panel--relative-upload-picker-open {
+  position: relative;
+  z-index: 20;
+}
+
+.relative-upload-picker__menu {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 20;
+  min-width: 14rem;
+  max-width: min(20rem, 80vw);
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.45rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-elevated);
+}
+
+.relative-upload-picker__option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 0.35rem;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.relative-upload-picker__option:hover {
+  background: var(--color-border);
+}
+
+.relative-upload-picker__status {
+  margin: 0;
+  padding: 0.45rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.relative-upload__description {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.relative-upload__table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.relative-upload__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.relative-upload__table th,
+.relative-upload__table td {
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+}
+
+.relative-upload__table thead th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.relative-upload__table th:first-child {
+  text-align: left;
+}
+
+.relative-upload__table .relative-upload__subhead {
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.relative-upload__reference-row {
+  background: rgba(56, 189, 248, 0.08);
+  font-weight: 700;
+}
+
+.relative-upload__unavailable {
+  color: var(--color-danger);
+  text-align: center !important;
+}
+
 /* Controls layout inside panels that have multiple control groups */
 .panel-controls {
   display: flex;
