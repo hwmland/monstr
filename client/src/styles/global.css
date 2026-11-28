@@ -720,6 +720,18 @@ select.button option:disabled {
   display: none;
 }
 
+.node-card__vetting-location {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.node-card__vetting-divider {
+  margin: 0.45rem 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
 .node-card__vetting-title {
   margin: 0 0 0.35rem;
   font-size: 0.8rem;

@@ -83,7 +83,9 @@ def test_loads_jsonc_and_flattens_nodegroups_in_declaration_order(tmp_path):
     assert [source.name for source in settings.parsed_sources] == ["node-a", "node-b"]
     assert settings.parsed_sources[0].host == "logs.example.net"
     assert settings.parsed_sources[0].nodeapi == "https://node-a.example.net:14001/"
+    assert settings.parsed_sources[0].location == "site-a"
     assert settings.parsed_sources[1].path == (tmp_path / "logs" / "node-b.log").resolve()
+    assert settings.parsed_sources[1].location == "site-a"
     assert [
         (entry.alias, entry.ip, entry.expected_instances) for entry in settings.parsed_ip24
     ] == [
@@ -189,6 +191,7 @@ def test_partial_jsonc_overrides_environment_and_legacy_cli_overrides_jsonc(monk
 
     assert settings.api_port == 7100
     assert [source.name for source in settings.parsed_sources] == ["cli"]
+    assert settings.parsed_sources[0].location is None
     assert settings._nodegroups_sources_active is False
     assert settings._nodegroups_ip24_active is True
 

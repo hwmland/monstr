@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import useNodes from '../../hooks/useNodes';
@@ -84,5 +84,48 @@ describe('NodesPanel nodegroup selection', () => {
     expect(screen.getByRole('button', { name: 'alpha' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'beta' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'gamma' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it.each([
+    { location: 'site-a', label: 'Location: site-a' },
+    { location: undefined, label: 'Location: Unknown' },
+  ])('shows $label above the vetting details', async ({ location, label }) => {
+    const user = userEvent.setup();
+    vi.mocked(useNodes).mockReturnValue({
+      nodes: [
+        {
+          name: 'alpha',
+          path: '/logs/alpha.log',
+          location,
+          vetting: { satelliteA: '2026-11-28T12:00:00Z' },
+        },
+      ],
+      nodegroups: [],
+      isLoading: false,
+      error: undefined,
+      nodegroupsError: undefined,
+      refresh: vi.fn(),
+    });
+
+    render(<NodesPanel />);
+    await user.hover(screen.getByRole('button', { name: 'alpha' }));
+
+    const tooltip = screen.getByRole('note');
+    const locationRow = within(tooltip).getByText(label);
+    const divider = tooltip.querySelector('.node-card__vetting-divider');
+    const title = within(tooltip).getByText('Vetting status');
+    expect(locationRow.nextElementSibling).toBe(divider);
+    expect(divider?.nextElementSibling).toBe(title);
+  });
+
+  it('does not show a location tooltip for nodes without vetting or the All card', async () => {
+    const user = userEvent.setup();
+    render(<NodesPanel />);
+
+    await user.hover(screen.getByRole('button', { name: 'alpha' }));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+
+    await user.hover(screen.getByRole('button', { name: 'All' }));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 });

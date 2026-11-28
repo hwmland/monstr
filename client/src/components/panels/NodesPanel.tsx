@@ -514,6 +514,10 @@ const NodesPanel: FC = () => {
                           transform: 'translate(-50%, 0)',
                         }}
                       >
+                        <p className="node-card__vetting-location">
+                          Location: {node.location?.trim() || 'Unknown'}
+                        </p>
+                        <hr className="node-card__vetting-divider" />
                         <p className="node-card__vetting-title">Vetting status</p>
                         <ul className="node-card__vetting-list">
                           {vettingEntries.map((entry) => (

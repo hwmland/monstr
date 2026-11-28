@@ -312,6 +312,7 @@ class NodeConfig(BaseModel):
     nodeapi: Optional[str] = Field(
         default=None, description="Optional HTTP(S) node API endpoint (nodeapi)"
     )
+    location: Optional[str] = Field(default=None, description="Optional configured location alias")
     vetting: Optional[dict[str, Optional[datetime]]] = Field(
         default=None,
         description="Mapping of satellite ids to their vettedAt timestamp (if known)",

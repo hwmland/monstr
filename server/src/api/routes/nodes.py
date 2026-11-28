@@ -62,7 +62,9 @@ async def list_nodes(
     node_data_map: dict[str, NodeData] = {}
     if nodeapi_service is not None:
         try:
-            node_data_map = await nodeapi_service.get_node_data([src.name for src in sources] or None)
+            node_data_map = await nodeapi_service.get_node_data(
+                [src.name for src in sources] or None
+            )
         except Exception:
             node_data_map = {}
 
@@ -77,7 +79,13 @@ async def list_nodes(
 
         if source.kind == "file" and source.path is not None:
             nodes.append(
-                NodeConfig(name=source.name, path=str(source.path), nodeapi=source.nodeapi, vetting=vetting)
+                NodeConfig(
+                    name=source.name,
+                    path=str(source.path),
+                    nodeapi=source.nodeapi,
+                    location=source.location,
+                    vetting=vetting,
+                )
             )
             continue
 
@@ -87,6 +95,7 @@ async def list_nodes(
                     name=source.name,
                     path=f"tcp://{source.host}:{source.port}",
                     nodeapi=source.nodeapi,
+                    location=source.location,
                     vetting=vetting,
                 )
             )

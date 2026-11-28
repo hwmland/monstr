@@ -18,6 +18,7 @@ class SourceDefinition:
     host: Optional[str] = None
     port: Optional[int] = None
     nodeapi: Optional[str] = None
+    location: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -281,6 +282,7 @@ class Settings(BaseSettings):
                                 host=node.host,
                                 port=node.port,
                                 nodeapi=node.nodeapi,
+                                location=location.alias,
                             )
                         )
             return parsed
