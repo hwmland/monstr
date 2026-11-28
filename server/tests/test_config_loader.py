@@ -219,6 +219,35 @@ def test_config_nodegroups_override_legacy_lists_and_keep_all_invalid_list_empty
     assert "nodegroups[0].locations[0].nodes[0]" in caplog.text
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"api_host": "127.0.0.1\x00"},
+        {"sources": ["node:logs.example.net\x00:9001"]},
+        {"ip24": ["site|logs.example.net\x00:2"]},
+    ],
+)
+def test_load_settings_rejects_nul_bytes_in_network_settings(overrides):
+    with pytest.raises(ConfigError, match="Invalid value at"):
+        load_settings(overrides=overrides)
+
+
+@pytest.mark.parametrize("network_field", ["host", "nodeapi_url", "ip"])
+def test_load_settings_rejects_nul_bytes_in_nodegroup_network_settings(network_field):
+    node = {"name": "node-a", "type": "tcp", "host": "logs.example.net", "port": 9001}
+    location = {"alias": "site-a", "ip": "192.0.2.10", "nodes": [node]}
+    if network_field == "ip":
+        location["ip"] = "192.0.2.10\x00"
+    else:
+        node[network_field] = (
+            "logs.example.net\x00" if network_field == "host" else "https://node-a.example.net\x00/"
+        )
+    config = {"nodegroups": [{"name": "group-a", "locations": [location]}]}
+
+    with pytest.raises(ConfigError, match="Invalid value at"):
+        load_settings(config_json=json.dumps(config))
+
+
 def test_invalid_list_entries_are_skipped_without_discarding_valid_entries(caplog):
     with caplog.at_level(logging.WARNING):
         settings = load_settings(config_json="""{

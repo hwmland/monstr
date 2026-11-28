@@ -501,6 +501,9 @@ npm test            # runs Vitest
 
 The repository includes a multi-stage Dockerfile that builds the Vite client and bundles it alongside the FastAPI server inside a slim Python runtime.
 
+See [container security findings and rebuild instructions](docs/container-security.md) for the
+latest image scan and outstanding advisories.
+
 ### Build the Image
 
 PowerShell (Windows):

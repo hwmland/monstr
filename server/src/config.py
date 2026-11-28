@@ -147,6 +147,17 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @staticmethod
+    def _reject_nul(value: str, setting: str) -> str:
+        if "\x00" in value:
+            raise ValueError(f"{setting} must not contain NUL bytes")
+        return value
+
+    @field_validator("api_host")
+    @classmethod
+    def _validate_api_host(cls, value: str) -> str:
+        return cls._reject_nul(value, "API host")
+
     @field_validator("sources", mode="before")
     @classmethod
     def _coerce_sources(cls, value):
@@ -169,6 +180,14 @@ class Settings(BaseSettings):
             return [item.strip() for item in cleaned.split(",") if item.strip()]
         if isinstance(value, (tuple, set, list)):
             return [str(item).strip() for item in value if str(item).strip()]
+        return value
+
+    @field_validator("sources", "ip24")
+    @classmethod
+    def _validate_network_declarations(cls, value: str | List[str]) -> str | List[str]:
+        entries = [value] if isinstance(value, str) else value
+        for entry in entries:
+            cls._reject_nul(entry, "Network declaration")
         return value
 
     @field_validator("ip24", mode="before")
