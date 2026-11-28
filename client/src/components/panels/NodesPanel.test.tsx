@@ -30,6 +30,8 @@ const nodes: NodeInfo[] = [
 const nodegroups: NodeGroupInfo[] = [
   { name: 'group-a', nodes: ['alpha', 'beta'], icon: 'mdi:home' },
   { name: 'empty-group', nodes: [] },
+  { name: 'missing-node-group', nodes: ['offline-node'] },
+  { name: 'partial-node-group', nodes: ['alpha', 'offline-node'] },
 ];
 
 describe('NodesPanel nodegroup selection', () => {
@@ -71,7 +73,9 @@ describe('NodesPanel nodegroup selection', () => {
     expect(selectedLabel()).toBe('All');
 
     await user.click(screen.getByText('▾'));
-    expect(screen.getByRole('button', { name: 'empty-group' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'empty-group' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'missing-node-group' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'partial-node-group' })).not.toBeInTheDocument();
     expect(
       screen
         .getByRole('button', { name: 'group-a' })

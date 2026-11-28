@@ -395,7 +395,7 @@ const AccumulatedTrafficPanel: FC<AccumulatedTrafficPanelProps> = ({ selectedNod
                 <PanelControlsCombo
                   key="long-range"
                   options={LONG_RANGE_OPTIONS}
-                  activeValue={range}
+                  activeValue={LONG_RANGE_SET.has(range) ? range : undefined}
                   defaultValue="90d"
                   onSelect={(value) => setRange(value as Range)}
                   storageKey="monstr.panel.AccumulatedTraffic.range"

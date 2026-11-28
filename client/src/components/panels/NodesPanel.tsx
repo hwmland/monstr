@@ -219,20 +219,20 @@ const NodesPanel: FC = () => {
     return iconsByNode;
   }, [nodegroups]);
   const selectedGroupValue = getNodeGroupSelectionValue(selected, availableNodeNames, nodegroups);
-  const groupOptions = useMemo(
-    () => [
+  const groupOptions = useMemo(() => {
+    const availableNames = new Set(availableNodeNames);
+    const selectableGroups = nodegroups.filter(
+      (group) => group.nodes.length > 0 && group.nodes.every((name) => availableNames.has(name)),
+    );
+    return [
       { value: ALL_NODES_VALUE, label: ALL_NODES_VALUE },
-      ...nodegroups.map((group) => ({
+      ...selectableGroups.map((group) => ({
         value: group.name,
         label: group.name,
         icon: group.icon ? <GroupNodeIcon icon={group.icon} /> : undefined,
-        disabled:
-          group.nodes.length === 0 ||
-          group.nodes.some((name) => !availableNodeNames.includes(name)),
       })),
-    ],
-    [availableNodeNames, nodegroups],
-  );
+    ];
+  }, [availableNodeNames, nodegroups]);
   const hour12 = !use24hTime();
   const displayNodes: DisplayNode[] = [
     { name: 'All', path: '', isAggregate: true },
@@ -240,9 +240,7 @@ const NodesPanel: FC = () => {
   ];
   const visibleIp24Entries = ip24Entries.filter(
     ({ entry }) =>
-      entry.valid === false ||
-      entry.expectedInstances !== 0 ||
-      (entry.instances ?? 0) !== 0,
+      entry.valid === false || entry.expectedInstances !== 0 || (entry.instances ?? 0) !== 0,
   );
 
   const handleSelection = (name: string, modifiers?: { shift?: boolean; ctrl?: boolean }) => {
@@ -320,9 +318,7 @@ const NodesPanel: FC = () => {
                   <div className="nodes-ip24-tooltip__title">IP24 status</div>
                   {visibleIp24Entries.length === 0 ? (
                     <p className="nodes-ip24-tooltip__empty">
-                      {ip24Entries.length === 0
-                        ? 'No IP24 entries'
-                        : 'No IP24 entries to display'}
+                      {ip24Entries.length === 0 ? 'No IP24 entries' : 'No IP24 entries to display'}
                     </p>
                   ) : (
                     <table className="nodes-ip24-tooltip__table">
