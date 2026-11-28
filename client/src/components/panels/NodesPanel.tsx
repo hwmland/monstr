@@ -238,6 +238,12 @@ const NodesPanel: FC = () => {
     { name: 'All', path: '', isAggregate: true },
     ...nodes.map((node) => ({ ...node, isAggregate: false })),
   ];
+  const visibleIp24Entries = ip24Entries.filter(
+    ({ entry }) =>
+      entry.valid === false ||
+      entry.expectedInstances !== 0 ||
+      (entry.instances ?? 0) !== 0,
+  );
 
   const handleSelection = (name: string, modifiers?: { shift?: boolean; ctrl?: boolean }) => {
     toggleNode(name, availableNodeNames, modifiers);
@@ -312,8 +318,12 @@ const NodesPanel: FC = () => {
                   }}
                 >
                   <div className="nodes-ip24-tooltip__title">IP24 status</div>
-                  {ip24Entries.length === 0 ? (
-                    <p className="nodes-ip24-tooltip__empty">No IP24 entries</p>
+                  {visibleIp24Entries.length === 0 ? (
+                    <p className="nodes-ip24-tooltip__empty">
+                      {ip24Entries.length === 0
+                        ? 'No IP24 entries'
+                        : 'No IP24 entries to display'}
+                    </p>
                   ) : (
                     <table className="nodes-ip24-tooltip__table">
                       <thead>
@@ -324,7 +334,7 @@ const NodesPanel: FC = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {ip24Entries.map(({ ip, entry }) => {
+                        {visibleIp24Entries.map(({ ip, entry }) => {
                           const isError = entry.valid === false;
                           const isWarn =
                             entry.instances !== null && entry.instances !== entry.expectedInstances;

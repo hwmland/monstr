@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { fetchIp24Status } from '../../services/apiClient';
 import useNodes from '../../hooks/useNodes';
 import useSelectedNodesStore from '../../store/useSelectedNodes';
 import type { NodeGroupInfo, NodeInfo } from '../../types';
@@ -127,5 +128,44 @@ describe('NodesPanel nodegroup selection', () => {
 
     await user.hover(screen.getByRole('button', { name: 'All' }));
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('hides zero-count IP24 rows while preserving other rows and warning status', async () => {
+    vi.mocked(fetchIp24Status).mockResolvedValue({
+      '192.0.2.10': { valid: true, expectedInstances: 0, instances: 0 },
+      '192.0.2.11': { valid: true, expectedInstances: 0, instances: null },
+      '192.0.2.12': { valid: true, expectedInstances: 2, instances: null },
+      '192.0.2.13': { valid: true, expectedInstances: 2, instances: 1 },
+    });
+    const user = userEvent.setup();
+    render(<NodesPanel />);
+
+    const indicator = await screen.findByLabelText('IP24 expected vs actual instances differ');
+    await user.hover(indicator);
+
+    const tooltip = await screen.findByRole('note');
+    const rows = within(tooltip).getAllByRole('row').slice(1);
+    expect(rows.map((row) => row.firstElementChild?.textContent)).toEqual([
+      '192.0.2.12',
+      '192.0.2.13',
+    ]);
+    expect(within(rows[0]).getByText('—')).toBeInTheDocument();
+    expect(rows[1]).toHaveClass('nodes-ip24-row--warn');
+  });
+
+  it('keeps invalid zero-count IP24 rows visible', async () => {
+    vi.mocked(fetchIp24Status).mockResolvedValue({
+      '192.0.2.14': { valid: false, expectedInstances: 0, instances: null },
+    });
+    const user = userEvent.setup();
+    render(<NodesPanel />);
+
+    const indicator = await screen.findByLabelText('IP24 check failed for one or more IPs');
+    await user.hover(indicator);
+
+    const tooltip = await screen.findByRole('note');
+    const row = within(tooltip).getByRole('row', { name: /192\.0\.2\.14/ });
+    expect(row).toHaveClass('nodes-ip24-row--error');
+    expect(within(row).getByText('obsolete')).toBeInTheDocument();
   });
 });
