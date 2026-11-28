@@ -55,6 +55,11 @@ export const fetchNodes = async (): Promise<NodeInfo[]> => {
     const rawNodeapi = item.nodeapi;
     const nodeapiValue =
       typeof rawNodeapi === 'string' && rawNodeapi.trim().length > 0 ? rawNodeapi : undefined;
+    const rawLocation = item.location;
+    const locationValue =
+      typeof rawLocation === 'string' && rawLocation.trim().length > 0
+        ? rawLocation.trim()
+        : undefined;
 
     const vettingSource =
       (item as Record<string, unknown>).vetting ?? (item as Record<string, unknown>).vetting_date;
@@ -76,6 +81,7 @@ export const fetchNodes = async (): Promise<NodeInfo[]> => {
       name,
       path,
       nodeapi: nodeapiValue,
+      location: locationValue,
       vetting,
     } satisfies NodeInfo;
   });

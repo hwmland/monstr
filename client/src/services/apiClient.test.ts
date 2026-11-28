@@ -1,7 +1,7 @@
 import type { AxiosResponse } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { apiClient, fetchNodeGroups } from './apiClient';
+import { apiClient, fetchNodeGroups, fetchNodes } from './apiClient';
 
 const responseWithData = (data: unknown): AxiosResponse<unknown> =>
   ({ data }) as AxiosResponse<unknown>;
@@ -42,5 +42,25 @@ describe('fetchNodeGroups', () => {
     );
 
     await expect(fetchNodeGroups()).rejects.toThrow('Unexpected nodegroup icon format');
+  });
+});
+
+describe('fetchNodes', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('normalizes configured locations and leaves missing locations unset', async () => {
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue(
+      responseWithData([
+        { name: 'alpha', path: '/logs/alpha.log', location: ' site-a ' },
+        { name: 'beta', path: '/logs/beta.log', location: null },
+      ]),
+    );
+
+    const nodes = await fetchNodes();
+
+    expect(nodes.map((node) => node.location)).toEqual(['site-a', undefined]);
+    expect(get).toHaveBeenCalledWith('/nodes');
   });
 });

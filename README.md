@@ -11,6 +11,11 @@ Monstr is a full-stack STORJ log monitoring platform. The asynchronous FastAPI b
 - Production build of the client served directly by the Python backend
 - Prepared to run in Docker (multi-stage Dockerfile included)
 - Modern React stack (Vite, TypeScript, Zustand) with testing via Vitest and Testing Library
+- Optional Relative Upload panel for comparing selected nodes against saved reference nodes
+
+### Relative upload panel
+
+Enable **Relative Upload** in Settings and select one or more reference nodes in the panel header. The reference selection is saved in the browser independently from the dashboard's node selection. The table compares selected dashboard nodes with the combined reference upload rate over the last hour, four hours, and 24 hours. Rates use successful logged normal and repair upload bytes divided by the full window duration, including idle time; missing transfer totals are treated as zero recorded bytes. A zero reference rate has no defined percentage and displays `—`. Each window reuses the existing grouped-transfer totals method and is requested sequentially, so its server cutoff can differ slightly from the other windows. Existing grouping can omit partial buckets at window boundaries.
 
 ## Project Structure
 
@@ -193,6 +198,8 @@ JSONC adds comments and trailing commas to JSON. The configuration is partial: o
 ```
 
 Each node uses `type: "tcp"` with `host` and `port`, or `type: "file"` with `path`; `nodeapi_url` is optional. A location's IP24 expected-instance count is derived from the number of valid nodes in its `nodes` array. Node sources are applied in nodegroup, location, then node order. Nodegroup names are retained for future use. A node's optional `disqualifications` list inherits that node's name as the source; `satellite_id` may be omitted, `null`, or `"all"` to mean all satellites.
+
+The location alias is returned as `location` by `GET /api/nodes` and shown as `Location: <alias>` at the top of that node's existing vetting tooltip. Sources configured through legacy settings have no location alias and show `Location: Unknown`; nodes without vetting data do not show the tooltip.
 
 Each nodegroup may optionally specify an MDI icon identifier such as `"icon": "mdi:home"` as a sibling of `name` and `locations`. The identifier must be a non-empty `mdi:<name>` value; the backend validates its syntax but does not contact Iconify. The browser loads configured icons from `https://api.iconify.design`, so the client browser needs network access to that service. Icons appear before member node names on node buttons and before group names in the nodegroup selector; if an icon cannot be loaded, selection remains usable and shows an accessible fallback.
 
@@ -493,6 +500,9 @@ npm test            # runs Vitest
 ## Container Image
 
 The repository includes a multi-stage Dockerfile that builds the Vite client and bundles it alongside the FastAPI server inside a slim Python runtime.
+
+See [container security findings and rebuild instructions](docs/container-security.md) for the
+latest image scan and outstanding advisories.
 
 ### Build the Image
 

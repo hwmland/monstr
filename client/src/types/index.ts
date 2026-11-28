@@ -2,6 +2,7 @@ export interface NodeInfo {
   name: string;
   path: string;
   nodeapi?: string;
+  location?: string;
   vetting?: Record<string, string | null>;
 }
 

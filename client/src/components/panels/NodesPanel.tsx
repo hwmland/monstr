@@ -219,25 +219,29 @@ const NodesPanel: FC = () => {
     return iconsByNode;
   }, [nodegroups]);
   const selectedGroupValue = getNodeGroupSelectionValue(selected, availableNodeNames, nodegroups);
-  const groupOptions = useMemo(
-    () => [
+  const groupOptions = useMemo(() => {
+    const availableNames = new Set(availableNodeNames);
+    const selectableGroups = nodegroups.filter(
+      (group) => group.nodes.length > 0 && group.nodes.every((name) => availableNames.has(name)),
+    );
+    return [
       { value: ALL_NODES_VALUE, label: ALL_NODES_VALUE },
-      ...nodegroups.map((group) => ({
+      ...selectableGroups.map((group) => ({
         value: group.name,
         label: group.name,
         icon: group.icon ? <GroupNodeIcon icon={group.icon} /> : undefined,
-        disabled:
-          group.nodes.length === 0 ||
-          group.nodes.some((name) => !availableNodeNames.includes(name)),
       })),
-    ],
-    [availableNodeNames, nodegroups],
-  );
+    ];
+  }, [availableNodeNames, nodegroups]);
   const hour12 = !use24hTime();
   const displayNodes: DisplayNode[] = [
     { name: 'All', path: '', isAggregate: true },
     ...nodes.map((node) => ({ ...node, isAggregate: false })),
   ];
+  const visibleIp24Entries = ip24Entries.filter(
+    ({ entry }) =>
+      entry.valid === false || entry.expectedInstances !== 0 || (entry.instances ?? 0) !== 0,
+  );
 
   const handleSelection = (name: string, modifiers?: { shift?: boolean; ctrl?: boolean }) => {
     toggleNode(name, availableNodeNames, modifiers);
@@ -312,8 +316,10 @@ const NodesPanel: FC = () => {
                   }}
                 >
                   <div className="nodes-ip24-tooltip__title">IP24 status</div>
-                  {ip24Entries.length === 0 ? (
-                    <p className="nodes-ip24-tooltip__empty">No IP24 entries</p>
+                  {visibleIp24Entries.length === 0 ? (
+                    <p className="nodes-ip24-tooltip__empty">
+                      {ip24Entries.length === 0 ? 'No IP24 entries' : 'No IP24 entries to display'}
+                    </p>
                   ) : (
                     <table className="nodes-ip24-tooltip__table">
                       <thead>
@@ -324,7 +330,7 @@ const NodesPanel: FC = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {ip24Entries.map(({ ip, entry }) => {
+                        {visibleIp24Entries.map(({ ip, entry }) => {
                           const isError = entry.valid === false;
                           const isWarn =
                             entry.instances !== null && entry.instances !== entry.expectedInstances;
@@ -514,6 +520,10 @@ const NodesPanel: FC = () => {
                           transform: 'translate(-50%, 0)',
                         }}
                       >
+                        <p className="node-card__vetting-location">
+                          Location: {node.location?.trim() || 'Unknown'}
+                        </p>
+                        <hr className="node-card__vetting-divider" />
                         <p className="node-card__vetting-title">Vetting status</p>
                         <ul className="node-card__vetting-list">
                           {vettingEntries.map((entry) => (

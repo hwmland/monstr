@@ -41,8 +41,39 @@ async def test_list_nodes_returns_configured_sources(tmp_path) -> None:
     assert len(payload) == 2
     assert payload[0]["name"] == "alpha"
     assert payload[1]["name"] == "beta"
+    assert payload[0]["location"] is None
+    assert payload[1]["location"] is None
     assert payload[0]["vetting"] is None
     assert payload[1]["vetting"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_nodes_includes_location_alias_for_nodegroup_sources() -> None:
+    settings = load_settings(config_json="""{
+          "nodegroups": [{
+            "name": "group-a",
+            "locations": [{
+              "alias": "site-a",
+              "ip": "192.0.2.10",
+              "nodes": [
+                { "name": "alpha", "type": "file", "path": "./alpha.log" },
+                { "name": "beta", "type": "tcp", "host": "logs.example.net", "port": 9001 }
+              ]
+            }]
+          }]
+        }""")
+    app = create_app(settings)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.get("/api/nodes")
+
+    assert response.status_code == 200
+    payload_by_name = {item["name"]: item for item in response.json()}
+    assert payload_by_name["alpha"]["location"] == "site-a"
+    assert payload_by_name["beta"]["location"] == "site-a"
 
 
 @pytest.mark.asyncio

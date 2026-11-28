@@ -6,6 +6,7 @@ interface NodeState {
   nodes: NodeInfo[];
   nodegroups: NodeGroupInfo[];
   isLoading: boolean;
+  nodesLoaded: boolean;
   error?: string;
   nodegroupsError?: string;
   setNodes: (nodes: NodeInfo[]) => void;
@@ -19,9 +20,10 @@ const useNodeStore = create<NodeState>((set) => ({
   nodes: [],
   nodegroups: [],
   isLoading: false,
+  nodesLoaded: false,
   error: undefined,
   nodegroupsError: undefined,
-  setNodes: (nodes: NodeInfo[]) => set({ nodes }),
+  setNodes: (nodes: NodeInfo[]) => set({ nodes, nodesLoaded: true }),
   setNodegroups: (nodegroups: NodeGroupInfo[]) => set({ nodegroups }),
   setLoading: (isLoading: boolean) => set({ isLoading }),
   setError: (error?: string) => set({ error }),
