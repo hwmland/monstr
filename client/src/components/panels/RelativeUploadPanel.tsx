@@ -1,19 +1,18 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { createPortal } from 'react-dom';
 
 import PanelHeader from '../PanelHeader';
 import PanelSubtitle from '../PanelSubtitle';
-import { fetchTransferTotals } from '../../services/apiClient';
+import { fetchRelativeUploadTotals } from '../../services/apiClient';
 import useNodeStore from '../../store/useNodeStore';
 import usePanelVisibilityStore from '../../store/usePanelVisibility';
 import { formatWindowTime } from '../../utils/time';
 import { formatRateValue, pickRateUnit, type RateUnit } from '../../utils/units';
-import type { TransferTotalsResponse } from '../../types';
+import type { RelativeUploadWindow, RelativeUploadWindowTotals } from '../../types';
 
 interface RelativeUploadPanelProps {
   selectedNodes: string[];
 }
-
-type RelativeUploadWindow = '1h' | '4h' | '24h';
 
 interface RelativeUploadWindowDisplay {
   unit: RateUnit;
@@ -23,12 +22,12 @@ interface RelativeUploadWindowDisplay {
 
 interface RelativeUploadPanelData {
   retrievedAt: string;
-  windows: Partial<Record<RelativeUploadWindow, TransferTotalsResponse>>;
+  windows: Partial<Record<RelativeUploadWindow, RelativeUploadWindowTotals>>;
   errors: Partial<Record<RelativeUploadWindow, string>>;
 }
 
 const REFERENCE_STORAGE_KEY = 'monstr.panel.RelativeUpload.references';
-const REFRESH_INTERVAL_MS = 60_000;
+const REFRESH_INTERVAL_MS = 600_000;
 const WINDOWS: ReadonlyArray<{ id: RelativeUploadWindow; label: string }> = [
   { id: '1h', label: 'Last 1h' },
   { id: '4h', label: 'Last 4h' },
@@ -65,7 +64,7 @@ const formatPercent = (value: number | null): string => {
 };
 
 const getWindowDisplay = (
-  data: TransferTotalsResponse,
+  data: RelativeUploadWindowTotals,
   referenceNodes: string[],
   comparisonNodes: string[],
 ): RelativeUploadWindowDisplay => {
@@ -81,6 +80,62 @@ const getWindowDisplay = (
   const unit = pickRateUnit(referenceRate > 0 ? referenceRate : comparisonMax).unit;
 
   return { unit, referenceRate, comparisonRates };
+};
+
+const RelativeUploadNodeLabel: FC<{ node: string; location?: string }> = ({ node, location }) => {
+  const tooltipId = `relative-upload-location-${encodeURIComponent(node)}`;
+  const [tooltipAnchor, setTooltipAnchor] = useState<DOMRect | null>(null);
+  const isFocusedRef = useRef(false);
+
+  if (!location) {
+    return <>{node}</>;
+  }
+
+  const showTooltip = (target: HTMLElement) => setTooltipAnchor(target.getBoundingClientRect());
+  const hideTooltip = () => {
+    if (!isFocusedRef.current) {
+      setTooltipAnchor(null);
+    }
+  };
+
+  return (
+    <>
+      <span
+        className="relative-upload__node-name"
+        tabIndex={0}
+        aria-describedby={tooltipId}
+        onFocus={(event) => {
+          isFocusedRef.current = true;
+          showTooltip(event.currentTarget);
+        }}
+        onBlur={() => {
+          isFocusedRef.current = false;
+          setTooltipAnchor(null);
+        }}
+        onMouseEnter={(event) => showTooltip(event.currentTarget)}
+        onMouseLeave={hideTooltip}
+      >
+        {node}
+      </span>
+      {createPortal(
+        <div
+          className="relative-upload__location-tooltip"
+          id={tooltipId}
+          role="tooltip"
+          style={{
+            top: tooltipAnchor ? `${tooltipAnchor.bottom + 8}px` : '0px',
+            left: tooltipAnchor
+              ? `${Math.max(8, Math.min(tooltipAnchor.left, window.innerWidth - 220))}px`
+              : '0px',
+            visibility: tooltipAnchor ? 'visible' : 'hidden',
+          }}
+        >
+          Location: {location}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
 };
 
 const RelativeUploadPanel: FC<RelativeUploadPanelProps> = ({ selectedNodes }) => {
@@ -99,6 +154,11 @@ const RelativeUploadPanel: FC<RelativeUploadPanelProps> = ({ selectedNodes }) =>
 
   const configuredNodeNames = useMemo(
     () => [...new Set(nodes.map(({ name }) => name).filter(Boolean))],
+    [nodes],
+  );
+  const nodeLocations = useMemo(
+    () =>
+      new Map(nodes.map(({ name, location }) => [name, location?.trim() || undefined] as const)),
     [nodes],
   );
   const comparisonNodes = useMemo(() => {
@@ -177,24 +237,19 @@ const RelativeUploadPanel: FC<RelativeUploadPanelProps> = ({ selectedNodes }) =>
     setIsLoading(true);
     setError(null);
     try {
-      const windows: Partial<Record<RelativeUploadWindow, TransferTotalsResponse>> = {};
+      const windows: Partial<Record<RelativeUploadWindow, RelativeUploadWindowTotals>> = {};
       const errors: Partial<Record<RelativeUploadWindow, string>> = {};
+      const response = await fetchRelativeUploadTotals(requestNodes);
+      if (!mountedRef.current || requestId !== requestIdRef.current) {
+        return;
+      }
 
       for (const { id } of WINDOWS) {
-        try {
-          windows[id] = await fetchTransferTotals(requestNodes, id);
-        } catch (cause) {
-          if (!mountedRef.current || requestId !== requestIdRef.current) {
-            return;
-          }
-          errors[id] =
-            cause instanceof Error && cause.message
-              ? cause.message
-              : `Unable to load ${id} upload totals`;
-        }
-
-        if (!mountedRef.current || requestId !== requestIdRef.current) {
-          return;
+        const window = response.windows[id];
+        if (window.error) {
+          errors[id] = window.error;
+        } else {
+          windows[id] = window;
         }
       }
 
@@ -210,6 +265,16 @@ const RelativeUploadPanel: FC<RelativeUploadPanelProps> = ({ selectedNodes }) =>
         setData({ retrievedAt, windows, errors });
         setError(null);
       }
+    } catch (cause) {
+      if (!mountedRef.current || requestId !== requestIdRef.current) {
+        return;
+      }
+      const attemptedAt = new Date().toISOString();
+      setLastAttemptAt(attemptedAt);
+      setData(null);
+      setError(
+        cause instanceof Error && cause.message ? cause.message : 'Unable to load upload totals',
+      );
     } finally {
       if (mountedRef.current && requestId === requestIdRef.current) {
         setIsLoading(false);
@@ -219,13 +284,17 @@ const RelativeUploadPanel: FC<RelativeUploadPanelProps> = ({ selectedNodes }) =>
 
   useEffect(() => {
     if (!isPanelVisible || !inventoryReady || activeReferenceNodes.length === 0) {
+      requestIdRef.current += 1;
       return undefined;
     }
     void load();
     const timer = window.setInterval(() => {
       void load();
     }, REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      requestIdRef.current += 1;
+    };
   }, [activeReferenceNodes.length, inventoryReady, isPanelVisible, load]);
 
   const isReferenceSelected = (name: string) => activeReferenceNodes.includes(name);
@@ -343,7 +412,9 @@ const RelativeUploadPanel: FC<RelativeUploadPanelProps> = ({ selectedNodes }) =>
               </tr>
               {comparisonNodes.map((node) => (
                 <tr key={node}>
-                  <th scope="row">{node}</th>
+                  <th scope="row">
+                    <RelativeUploadNodeLabel node={node} location={nodeLocations.get(node)} />
+                  </th>
                   {WINDOWS.map(({ id }) => {
                     const window = displayWindows[id];
                     if (!window) {

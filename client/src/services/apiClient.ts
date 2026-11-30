@@ -13,6 +13,8 @@ import type {
   TransferActualData,
   TransferActualMetrics,
   TransferActualSatelliteMetrics,
+  RelativeUploadTotalsResponse,
+  RelativeUploadWindow,
   TransferTotalsNode,
   TransferTotalsResponse,
   DiskUsageChangeResponse,
@@ -451,6 +453,62 @@ export const fetchTransferTotals = async (
   return {
     intervalSeconds,
     totals,
+  };
+};
+
+export const fetchRelativeUploadTotals = async (
+  nodes: string[],
+): Promise<RelativeUploadTotalsResponse> => {
+  const response = await apiClient.post('/transfer-grouped/upload-totals', { nodes });
+  const raw = response.data;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Unexpected Relative Upload totals response format');
+  }
+
+  const record = raw as Record<string, unknown>;
+  const rawWindows = record.windows;
+  if (!rawWindows || typeof rawWindows !== 'object' || Array.isArray(rawWindows)) {
+    throw new Error('Unexpected Relative Upload windows response format');
+  }
+
+  const windowsRecord = rawWindows as Record<string, unknown>;
+  const parseWindow = (id: RelativeUploadWindow) => {
+    const rawWindow = windowsRecord[id];
+    if (!rawWindow || typeof rawWindow !== 'object' || Array.isArray(rawWindow)) {
+      throw new Error(`Unexpected Relative Upload ${id} response format`);
+    }
+
+    const windowRecord = rawWindow as Record<string, unknown>;
+    const totals: Record<string, { sizeUlSuccNor: number; sizeUlSuccRep: number }> = {};
+    const rawTotals = windowRecord.totals;
+    if (rawTotals && typeof rawTotals === 'object' && !Array.isArray(rawTotals)) {
+      for (const [node, rawNodeTotals] of Object.entries(rawTotals as Record<string, unknown>)) {
+        if (!rawNodeTotals || typeof rawNodeTotals !== 'object' || Array.isArray(rawNodeTotals)) {
+          continue;
+        }
+        const nodeTotals = rawNodeTotals as Record<string, unknown>;
+        totals[node] = {
+          sizeUlSuccNor: toNumeric(nodeTotals.sizeUlSuccNor ?? nodeTotals.size_ul_succ_nor),
+          sizeUlSuccRep: toNumeric(nodeTotals.sizeUlSuccRep ?? nodeTotals.size_ul_succ_rep),
+        };
+      }
+    }
+
+    const error = windowRecord.error;
+    return {
+      intervalSeconds: toNumeric(windowRecord.intervalSeconds ?? windowRecord.interval_seconds),
+      totals,
+      ...(typeof error === 'string' && error ? { error } : {}),
+    };
+  };
+
+  return {
+    endTime: String(record.endTime ?? record.end_time ?? ''),
+    windows: {
+      '1h': parseWindow('1h'),
+      '4h': parseWindow('4h'),
+      '24h': parseWindow('24h'),
+    },
   };
 };
 

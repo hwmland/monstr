@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Sequence, TYPE_CHECKING
 from datetime import datetime, timezone
 from time import perf_counter
+from typing import TYPE_CHECKING, Iterable, Sequence
 
-from sqlalchemy import delete, func, literal_column, text
-from sqlalchemy import select
+from sqlalchemy import delete, func, literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import TransferGrouped
 from ..core.logging import get_logger
+from ..models import TransferGrouped
 
 # module-level logger
 logger = get_logger(__name__)
@@ -20,6 +19,7 @@ _SQLITE_MAX_VARS = 999
 
 if TYPE_CHECKING:  # pragma: no cover - used only for type checking
     from ..models import Transfer
+
 from ..schemas import TransferGroupedCreate, TransferGroupedFilters
 from .transfers import TransferRepository
 
@@ -270,9 +270,160 @@ class TransferGroupedRepository:
         logger.debug("collect_totals_by_source: %dms total", total_ms)
         return totals
 
+    async def collect_upload_totals_by_source_for_windows(
+        self,
+        sources: list[str] | None,
+        starts: dict[str, datetime],
+        end: datetime,
+    ) -> dict[str, dict[str, dict[str, int]]]:
+        """Return upload totals for multiple rolling windows in four tier queries."""
+        cursors = {window: self._ensure_utc(start) for window, start in starts.items()}
+        totals: dict[str, dict[str, dict[str, int]]] = {window: {} for window in starts}
+
+        for rule in reversed(self.PROMOTION_RULES):
+            rows = await self._aggregate_grouped_upload_totals_by_source_for_windows_sql(
+                sources,
+                cursors,
+                end,
+                rule.granularity,
+                "all" if rule.granularity > 1 else None,
+            )
+            latest_ends: dict[str, datetime] = {}
+            for window, source, values, row_max_end in rows:
+                node_totals = totals[window].setdefault(
+                    source,
+                    {"size_ul_succ_nor": 0, "size_ul_succ_rep": 0},
+                )
+                node_totals["size_ul_succ_nor"] += values["size_ul_succ_nor"]
+                node_totals["size_ul_succ_rep"] += values["size_ul_succ_rep"]
+                if row_max_end is not None:
+                    latest_ends[window] = max(
+                        latest_ends.get(window, row_max_end),
+                        row_max_end,
+                    )
+
+            for window, latest_end in latest_ends.items():
+                cursors[window] = self._ensure_utc(latest_end)
+
+        raw_rows = await self._aggregate_upload_transfers_by_source_for_windows_sql(
+            sources, cursors, end
+        )
+        for window, source, values in raw_rows:
+            node_totals = totals[window].setdefault(
+                source,
+                {"size_ul_succ_nor": 0, "size_ul_succ_rep": 0},
+            )
+            node_totals["size_ul_succ_nor"] += values["size_ul_succ_nor"]
+            node_totals["size_ul_succ_rep"] += values["size_ul_succ_rep"]
+
+        return totals
+
     # ------------------------------------------------------------------
     # Internal SQL aggregation helpers
     # ------------------------------------------------------------------
+
+    def _window_ranges_cte(
+        self, cursors: dict[str, datetime], end: datetime
+    ) -> tuple[str, dict[str, str | int]]:
+        values = []
+        params: dict[str, str | int] = {"end": self._format_dt(end)}
+        for index, (window, cursor) in enumerate(cursors.items()):
+            values.append(f"(:window_{index}, :start_{index})")
+            params[f"window_{index}"] = window
+            params[f"start_{index}"] = self._format_dt(cursor)
+        cte = "WITH window_ranges(window_id, window_start) AS " f"(VALUES {', '.join(values)})"
+        return cte, params
+
+    async def _aggregate_grouped_upload_totals_by_source_for_windows_sql(
+        self,
+        sources: list[str] | None,
+        cursors: dict[str, datetime],
+        end: datetime,
+        granularity: int,
+        size_class: str | None,
+    ) -> list[tuple[str, str, dict[str, int], datetime | None]]:
+        cte, params = self._window_ranges_cte(cursors, end)
+        where = 'g."granularity" = :granularity AND g."interval_end" <= :end'
+        params["granularity"] = granularity
+        if size_class is not None:
+            where += ' AND g."size_class" = :size_class'
+            params["size_class"] = size_class
+        else:
+            where += " AND g.\"size_class\" != 'all'"
+        if sources:
+            placeholders = ", ".join(f":source_{index}" for index in range(len(sources)))
+            where += f' AND g."source" IN ({placeholders})'
+            params.update({f"source_{index}": source for index, source in enumerate(sources)})
+
+        sql = (
+            f"{cte} "
+            'SELECT window_ranges.window_id, g."source", '
+            'SUM(g."size_ul_succ_nor") AS "size_ul_succ_nor", '
+            'SUM(g."size_ul_succ_rep") AS "size_ul_succ_rep", '
+            'MAX(g."interval_end") AS max_end '
+            "FROM window_ranges "
+            'JOIN "transfergrouped" AS g '
+            'ON g."interval_start" >= window_ranges.window_start '
+            f"WHERE {where} "
+            'GROUP BY window_ranges.window_id, g."source" '
+            'ORDER BY window_ranges.window_id, g."source"'
+        )
+        result = await self._session.execute(text(sql), params)
+        rows: list[tuple[str, str, dict[str, int], datetime | None]] = []
+        for row in result:
+            max_end = self._parse_dt(row[4]) if row[4] is not None else None
+            rows.append(
+                (
+                    str(row[0]),
+                    str(row[1]),
+                    {
+                        "size_ul_succ_nor": int(row[2] or 0),
+                        "size_ul_succ_rep": int(row[3] or 0),
+                    },
+                    max_end,
+                )
+            )
+        return rows
+
+    async def _aggregate_upload_transfers_by_source_for_windows_sql(
+        self,
+        sources: list[str] | None,
+        cursors: dict[str, datetime],
+        end: datetime,
+    ) -> list[tuple[str, str, dict[str, int]]]:
+        cte, params = self._window_ranges_cte(cursors, end)
+        where = ""
+        if sources:
+            placeholders = ", ".join(f":source_{index}" for index in range(len(sources)))
+            where = f'WHERE t."source" IN ({placeholders})'
+            params.update({f"source_{index}": source for index, source in enumerate(sources)})
+
+        sql = (
+            f"{cte} "
+            'SELECT window_ranges.window_id, t."source", '
+            'SUM(CASE WHEN t."action" = \'UL\' AND t."is_success" = 1 '
+            'AND t."is_repair" = 0 THEN t."size" ELSE 0 END) AS "size_ul_succ_nor", '
+            'SUM(CASE WHEN t."action" = \'UL\' AND t."is_success" = 1 '
+            'AND t."is_repair" = 1 THEN t."size" ELSE 0 END) AS "size_ul_succ_rep" '
+            "FROM window_ranges "
+            'JOIN "transfer" AS t '
+            'ON t."timestamp" >= window_ranges.window_start AND t."timestamp" <= :end '
+            f"{where} "
+            'GROUP BY window_ranges.window_id, t."source" '
+            'ORDER BY window_ranges.window_id, t."source"'
+        )
+        result = await self._session.execute(text(sql), params)
+        return [
+            (
+                str(row[0]),
+                str(row[1]),
+                {
+                    "size_ul_succ_nor": int(row[2] or 0),
+                    "size_ul_succ_rep": int(row[3] or 0),
+                },
+            )
+            for row in result
+        ]
 
     async def _aggregate_grouped_sql(
         self,
