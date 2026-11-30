@@ -453,6 +453,34 @@ class TransferTotalsResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 
+class RelativeUploadTotalsRequest(BaseModel):
+    nodes: list[str] = Field(
+        default_factory=list, description="Nodes to include; an empty list means all nodes."
+    )
+
+
+class RelativeUploadNodeTotals(BaseModel):
+    size_ul_succ_nor: int = Field(default=0, serialization_alias="sizeUlSuccNor")
+    size_ul_succ_rep: int = Field(default=0, serialization_alias="sizeUlSuccRep")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class RelativeUploadWindowTotals(BaseModel):
+    interval_seconds: int = Field(serialization_alias="intervalSeconds")
+    totals: dict[str, RelativeUploadNodeTotals] = Field(default_factory=dict)
+    error: str | None = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class RelativeUploadTotalsResponse(BaseModel):
+    end_time: datetime = Field(serialization_alias="endTime")
+    windows: dict[Literal["1h", "4h", "24h"], RelativeUploadWindowTotals]
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class OverallStatusRequest(BaseModel):
     nodes: list[str] = Field(
         default_factory=list, description="Nodes to include; empty means all nodes"

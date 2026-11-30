@@ -133,6 +133,24 @@ export interface TransferTotalsResponse {
   totals: Record<string, TransferTotalsNode>;
 }
 
+export type RelativeUploadWindow = '1h' | '4h' | '24h';
+
+export interface RelativeUploadNodeTotals {
+  sizeUlSuccNor: number;
+  sizeUlSuccRep: number;
+}
+
+export interface RelativeUploadWindowTotals {
+  intervalSeconds: number;
+  totals: Record<string, RelativeUploadNodeTotals>;
+  error?: string;
+}
+
+export interface RelativeUploadTotalsResponse {
+  endTime: string;
+  windows: Record<RelativeUploadWindow, RelativeUploadWindowTotals>;
+}
+
 export interface DiskUsageChangeNode {
   capacityEnd: number;
   usefullEnd: number;

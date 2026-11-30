@@ -1,20 +1,35 @@
 from __future__ import annotations
 
-from typing import Sequence
+from datetime import datetime, timedelta, timezone
+from typing import Literal, Sequence
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.logging import get_logger
 from ...database import get_session
 from ...repositories.transfer_grouped import TransferGroupedRepository
-from ...schemas import TransferGroupedFilters, TransferGroupedRead
-from ...schemas import DataDistributionRequest, DataDistributionResponse, DataDistributionItem
-from ...schemas import IntervalTransferResponse, IntervalTransferBucket
-from datetime import datetime, timezone, timedelta
-from sqlalchemy import select, func
-from ...schemas import IntervalTransfersRequest, TransferTotalsRequest, TransferTotalsResponse, TransferTotalsNode
+from ...schemas import (
+    DataDistributionItem,
+    DataDistributionRequest,
+    DataDistributionResponse,
+    IntervalTransferBucket,
+    IntervalTransferResponse,
+    IntervalTransfersRequest,
+    RelativeUploadNodeTotals,
+    RelativeUploadTotalsRequest,
+    RelativeUploadTotalsResponse,
+    RelativeUploadWindowTotals,
+    TransferGroupedFilters,
+    TransferGroupedRead,
+    TransferTotalsNode,
+    TransferTotalsRequest,
+    TransferTotalsResponse,
+)
 
 router = APIRouter(prefix="/api/transfer-grouped", tags=["transfer-grouped"])
+logger = get_logger(__name__)
 
 
 @router.get("", response_model=list[TransferGroupedRead], tags=["raw"])
@@ -133,6 +148,65 @@ def round_down_to_interval(dt: datetime, interval: timedelta) -> datetime:
     interval_seconds = int(interval.total_seconds())
     bucket_start_ts = (total_seconds // interval_seconds) * interval_seconds
     return datetime.fromtimestamp(bucket_start_ts, tz=timezone.utc)
+
+
+@router.post("/upload-totals", response_model=RelativeUploadTotalsResponse)
+async def relative_upload_totals(
+    payload: RelativeUploadTotalsRequest,
+    session: AsyncSession = Depends(get_session),
+) -> RelativeUploadTotalsResponse:
+    """Return upload totals for all Relative Upload windows using one cutoff."""
+    end = datetime.now(timezone.utc)
+    sources = list(dict.fromkeys(payload.nodes)) or None
+    repository = TransferGroupedRepository(session)
+    intervals: tuple[tuple[Literal["1h", "4h", "24h"], timedelta], ...] = (
+        ("1h", timedelta(hours=1)),
+        ("4h", timedelta(hours=4)),
+        ("24h", timedelta(hours=24)),
+    )
+    starts = {interval: end - interval_delta for interval, interval_delta in intervals}
+
+    try:
+        batched_totals = await repository.collect_upload_totals_by_source_for_windows(
+            sources, starts, end
+        )
+        use_batched_totals = True
+    except SQLAlchemyError:
+        await session.rollback()
+        logger.exception("Batched Relative Upload aggregation failed; retrying windows separately")
+        batched_totals = {}
+        use_batched_totals = False
+
+    windows: dict[Literal["1h", "4h", "24h"], RelativeUploadWindowTotals] = {}
+
+    for interval, interval_delta in intervals:
+        try:
+            if use_batched_totals:
+                totals = batched_totals[interval]
+            else:
+                totals = await repository.collect_totals_by_source(sources, starts[interval], end)
+        except SQLAlchemyError:
+            await session.rollback()
+            logger.exception("Could not calculate Relative Upload totals for %s", interval)
+            windows[interval] = RelativeUploadWindowTotals(
+                interval_seconds=int(interval_delta.total_seconds()),
+                error="Unable to load upload totals",
+            )
+            continue
+
+        windows[interval] = RelativeUploadWindowTotals(
+            interval_seconds=int(interval_delta.total_seconds()),
+            totals={
+                node: RelativeUploadNodeTotals(
+                    size_ul_succ_nor=values["size_ul_succ_nor"],
+                    size_ul_succ_rep=values["size_ul_succ_rep"],
+                )
+                for node, values in totals.items()
+                if node
+            },
+        )
+
+    return RelativeUploadTotalsResponse(end_time=end, windows=windows)
 
 
 @router.post("/totals", response_model=TransferTotalsResponse)

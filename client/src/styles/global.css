@@ -363,6 +363,32 @@ select.button option:disabled {
   text-align: left;
 }
 
+.relative-upload__node-name {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.15em;
+}
+
+.relative-upload__node-name:focus-visible {
+  border-radius: 0.15rem;
+  outline: 2px solid var(--color-border-strong);
+  outline-offset: 2px;
+}
+
+.relative-upload__location-tooltip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 16rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.4rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-elevated);
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
 .relative-upload__table .relative-upload__subhead {
   font-size: 0.8rem;
   font-weight: 500;
@@ -1196,7 +1222,7 @@ select.button option:disabled {
 /* Payout summary in panels (Pay · Held · Est) */
 .payout-summary {
   margin: 0.6rem 0;
-  font-size: 1.25rem; /* slightly larger than regular text */  
+  font-size: 1.25rem; /* slightly larger than regular text */
   font-weight: 600;
   color: var(--color-text);
   display: flex;
