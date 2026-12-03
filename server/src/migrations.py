@@ -391,6 +391,21 @@ def _migrate_10_to_11(conn: Connection) -> None:
     logger.info("Completed migration 10 -> 11")
 
 
+def _migrate_11_to_12(conn: Connection) -> None:
+    """Index pending transfers in timestamp order for grouping."""
+    logger.info("Starting migration 11 -> 12: index pending transfer timestamps")
+    if inspect(conn).has_table(models.Transfer.__table__.name):
+        conn.execute(
+            text(
+                'CREATE INDEX IF NOT EXISTS "ix_transfer_pending_timestamp" '
+                'ON "transfer" ("timestamp") WHERE "is_processed" = 0'
+            )
+        )
+        # Otherwise SQLite may choose the boolean-only index and sort the backlog.
+        conn.execute(text('DROP INDEX IF EXISTS "ix_transfer_is_processed"'))
+    logger.info("Completed migration 11 -> 12")
+
+
 MigrationFunc = type(_migrate_0_to_1)
 
 MIGRATIONS = (
@@ -405,6 +420,7 @@ MIGRATIONS = (
     _migrate_8_to_9,
     _migrate_9_to_10,
     _migrate_10_to_11,
+    _migrate_11_to_12,
 )
 LATEST_SCHEMA_VERSION = len(MIGRATIONS)
 

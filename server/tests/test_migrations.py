@@ -20,11 +20,50 @@ async def test_schema_version_initialized(tmp_path: Path) -> None:
     with sqlite3.connect(db_file) as connection:
         cursor = connection.execute("SELECT version FROM schema_version WHERE id = 1")
         version = cursor.fetchone()[0]
+        indexes = {row[1] for row in connection.execute("PRAGMA index_list(transfer)")}
 
     assert version == migrations.LATEST_SCHEMA_VERSION
+    assert "ix_transfer_pending_timestamp" in indexes
 
     # Reset the database configuration back to defaults to avoid side effects for other tests.
     database.configure_database(Settings())
+
+
+@pytest.mark.asyncio
+async def test_schema_11_upgrade_adds_pending_timestamp_index(tmp_path: Path) -> None:
+    db_file = tmp_path / "schema_11.db"
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{db_file}")
+    database.configure_database(settings)
+    await database.init_database(settings)
+    with sqlite3.connect(db_file) as connection:
+        connection.execute("DROP INDEX ix_transfer_pending_timestamp")
+        connection.execute("CREATE INDEX ix_transfer_is_processed ON transfer (is_processed)")
+        connection.execute(
+            "INSERT INTO transfer (source, timestamp, action, is_success, piece_id, satellite_id, "
+            "is_repair, size, is_processed) VALUES "
+            "('node', '2026-01-01 00:00:00.000000', 'UL', 1, 'piece', 'sat', 0, 123, 0)"
+        )
+        connection.execute("UPDATE schema_version SET version = 11 WHERE id = 1")
+
+    await database.init_database(settings)
+    with sqlite3.connect(db_file) as connection:
+        version = connection.execute("SELECT version FROM schema_version WHERE id = 1").fetchone()[0]
+        index_sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'ix_transfer_pending_timestamp'"
+        ).fetchone()[0]
+        plan = connection.execute(
+            "EXPLAIN QUERY PLAN SELECT timestamp FROM transfer "
+            "WHERE is_processed = 0 ORDER BY timestamp LIMIT 1"
+        ).fetchall()
+        pending = connection.execute(
+            "SELECT size FROM transfer WHERE is_processed = 0"
+        ).fetchall()
+        indexes = {row[1] for row in connection.execute("PRAGMA index_list(transfer)")}
+    assert version == migrations.LATEST_SCHEMA_VERSION
+    assert "WHERE" in index_sql
+    assert any("ix_transfer_pending_timestamp" in row[3] for row in plan)
+    assert "ix_transfer_is_processed" not in indexes
+    assert pending == [(123,)]
 
 
 @pytest.mark.asyncio

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Iterable, Sequence
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Transfer
@@ -53,6 +53,32 @@ class TransferRepository:
         if sources:
             stmt = stmt.where(Transfer.source.in_(tuple(sources)))
 
+        result = await self._session.execute(stmt)
+        return tuple(result.scalars())
+
+    async def oldest_pending_timestamp(
+        self, start: datetime | None = None, end: datetime | None = None
+    ) -> datetime | None:
+        """Return the oldest pending transfer timestamp within optional bounds."""
+        stmt = select(Transfer.timestamp).where(Transfer.is_processed == false())
+        if start is not None:
+            stmt = stmt.where(Transfer.timestamp >= start)
+        if end is not None:
+            stmt = stmt.where(Transfer.timestamp < end)
+        result = await self._session.execute(stmt.order_by(Transfer.timestamp).limit(1))
+        return result.scalar_one_or_none()
+
+    async def list_pending_between(self, start: datetime, end: datetime) -> Sequence[Transfer]:
+        """Return pending transfers in a half-open timestamp interval."""
+        stmt = (
+            select(Transfer)
+            .where(
+                Transfer.is_processed == false(),
+                Transfer.timestamp >= start,
+                Transfer.timestamp < end,
+            )
+            .order_by(Transfer.timestamp, Transfer.id)
+        )
         result = await self._session.execute(stmt)
         return tuple(result.scalars())
 

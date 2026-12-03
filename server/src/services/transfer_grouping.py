@@ -11,7 +11,7 @@ from ..config import Settings
 from datetime import timedelta, datetime, timezone
 from math import floor
 from sqlalchemy import select
-from ..models import Transfer, TransferGrouped
+from ..models import TransferGrouped
 from ..repositories.transfers import TransferRepository
 from ..repositories.transfer_grouped import TransferGroupedRepository
 from sqlalchemy.exc import OperationalError
@@ -102,71 +102,65 @@ class TransferGroupingService:
                 continue
 
     async def _process_batch(self, transfer_repo: TransferRepository, grouped_repo: TransferGroupedRepository) -> None:
-        """Process a small batch of transfers and persist grouped records.
-
-        This is a placeholder to be implemented with actual grouping logic later.
-        """
+        """Group an hour of pending transfers in complete, atomic minute intervals."""
         logger.info("TransferGroupingService: process batch start")
 
-        # Use a fixed 1-minute grouping granularity (do not rely on Settings)
-        gran_minutes = 1
-        gran_delta = timedelta(minutes=gran_minutes)
-
-        # Get oldest unprocessed transfer
-        read_t0 = time.perf_counter()
-        result = await transfer_repo._session.execute(
-            select(Transfer).where(Transfer.is_processed == False).order_by(Transfer.timestamp.asc()).limit(1)
-        )
-        oldest = result.scalars().first()
-        read_t1 = time.perf_counter()
-        logger.debug("_process_batch: read_oldest_from_repo in %.2fms", (read_t1 - read_t0) * 1000.0)
-
+        gran_delta = timedelta(minutes=1)
+        oldest = await transfer_repo.oldest_pending_timestamp()
         if oldest is None:
             logger.info("No unprocessed transfers found")
             return
 
         now = self._to_utc(datetime.now(timezone.utc))
-        # If oldest unprocessed transfer is not older than twice the granularity, skip processing
-        if self._to_utc(oldest.timestamp) > (now - 2 * gran_delta):
-            logger.info("Oldest unprocessed transfer is too recent to process: %s", oldest.timestamp)
+        start_window = self._to_utc(oldest)
+        if start_window > now - 2 * gran_delta:
+            logger.info("Oldest unprocessed transfer is too recent to process: %s", oldest)
             return
 
-        # Window selection per specification:
-        # start_window = latest.timestamp
-        # end_window = min(start_window + 1 hour, now - gran_delta)
-        # round end_window down to granularity
-        one_hour = timedelta(hours=1)
-
-        now = self._to_utc(datetime.now(timezone.utc))
-        start_window = self._to_utc(oldest.timestamp)
-        candidate_end = start_window + one_hour
-        limit_end = now - gran_delta
-        end_window = candidate_end if candidate_end <= limit_end else limit_end
-        # Round end_window down to granularity
-        end_window = self._round_down_to_granularity(end_window, gran_minutes)
-
-        # If rounding makes the end_window <= start_window, nothing to do.
+        end_window = self._round_down_to_granularity(
+            min(start_window + timedelta(hours=1), now - gran_delta), 1
+        )
         if end_window <= start_window:
             logger.info("Computed end_window <= start_window after rounding: %s <= %s", end_window, start_window)
             return
 
-        # read unprocessed transfers from oldest to newest within window
+        cursor = self._round_down_to_granularity(start_window, 1)
+        while cursor < end_window and not self._stop_event.is_set():
+            timestamp = await transfer_repo.oldest_pending_timestamp(cursor, end_window)
+            if timestamp is None:
+                break
+            minute_start = self._round_down_to_granularity(timestamp, 1)
+            minute_end = minute_start + gran_delta
+            if not await self._process_minute(
+                transfer_repo, grouped_repo, minute_start, minute_end
+            ):
+                break
+            cursor = minute_end
+            await asyncio.sleep(0)
+
+    async def _process_minute(
+        self,
+        transfer_repo: TransferRepository,
+        grouped_repo: TransferGroupedRepository,
+        start: datetime,
+        end: datetime,
+    ) -> bool:
+        """Atomically aggregate and mark pending transfers in one complete minute."""
         read_rows_t0 = time.perf_counter()
-        rows = await transfer_repo.list_for_sources_between(None, start_window, end_window)
-        rows = [r for r in rows if not r.is_processed]
-        rows.sort(key=lambda r: r.timestamp)
+        rows = await transfer_repo.list_pending_between(start, end)
         read_rows_t1 = time.perf_counter()
         logger.debug(
             "_process_batch: read_rows_from_repo %d rows in %.2fms",
-            0 if rows is None else len(rows),
+            len(rows),
             (read_rows_t1 - read_rows_t0) * 1000.0,
         )
 
         if not rows:
-            logger.info("No unprocessed transfers in window")
-            return
+            logger.warning("Pending transfers disappeared from grouping interval %s", start)
+            return False
 
-        # bucket by (source, satellite_id, interval_start)
+        gran_minutes = 1
+        gran_delta = timedelta(minutes=1)
         proc_t0 = time.perf_counter()
         buckets: dict[tuple[str, str, datetime], list] = {}
         for tr in rows:
@@ -178,8 +172,6 @@ class TransferGroupingService:
             buckets.setdefault(key, []).append(tr)
 
         created: list[TransferGrouped] = []
-        processed_ids: list[int] = []
-
         for (source, satellite_id, interval_start), entries in buckets.items():
             # bucket entries by size_class so we create one TransferGrouped per size class
             size_buckets: dict[str, dict] = {}
@@ -236,7 +228,7 @@ class TransferGroupingService:
 
                 size_buckets[size_class][key_sum] += tr.size
                 size_buckets[size_class][key_count] += 1
-                processed_ids.append(tr.id)
+                tr.is_processed = True
 
             # create a TransferGrouped per size_class
             for sc, agg in size_buckets.items():
@@ -258,22 +250,13 @@ class TransferGroupingService:
             (proc_t1 - proc_t0) * 1000.0,
         )
 
-        # persist created grouped records and mark the source transfers processed.
-        # The outer `async with database.SessionFactory()` already manages a transaction
-        # for the session, so starting another `begin()` here raises an error. Use
-        # add/flush/commit on the existing session instead.
         add_t0 = time.perf_counter()
         grouped_repo._session.add_all(created)
-        # mark processed transfers (modify mapped objects and add them to session)
-        for tr in rows:
-            if tr.id in processed_ids:
-                tr.is_processed = True
-                grouped_repo._session.add(tr)
         add_t1 = time.perf_counter()
         logger.debug(
             "_process_batch: add_created_and_mark_processed %d created, %d processed ids in %.2fms",
             len(created),
-            len(processed_ids),
+            len(rows),
             (add_t1 - add_t0) * 1000.0,
         )
 
@@ -291,7 +274,7 @@ class TransferGroupingService:
                 await grouped_repo._session.rollback()
             except Exception:
                 logger.exception("Failed to rollback session after flush error")
-            return
+            return False
 
         try:
             commit_t0 = time.perf_counter()
@@ -304,8 +287,12 @@ class TransferGroupingService:
                 await grouped_repo._session.rollback()
             except Exception:
                 logger.exception("Failed to rollback session after commit error")
-            return
-        logger.info("Created %d grouped records and processed %d transfers", len(created), len(processed_ids))
+            return False
+        logger.info(
+            "Created %d grouped records and processed %d transfers", len(created), len(rows)
+        )
+        return True
+
     async def _promote_groups(
         self,
         grouped_repo: TransferGroupedRepository,
