@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from sqlalchemy import JSON, Column, DateTime, Float, String, Boolean, Integer
+from sqlalchemy import JSON, Boolean, Column, DateTime, Float, Index, Integer, String, text
 from sqlmodel import Field, SQLModel
 
 
@@ -36,6 +36,14 @@ class LogEntry(SQLModel, table=True):
 class Transfer(SQLModel, table=True):
     """Normalized representation of piecestore transfers."""
 
+    __table_args__ = (
+        Index(
+            "ix_transfer_pending_timestamp",
+            "timestamp",
+            sqlite_where=text("is_processed = 0"),
+        ),
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     source: str = Field(
         sa_column=Column(
@@ -63,7 +71,7 @@ class Transfer(SQLModel, table=True):
 
     is_processed: bool = Field(
         default=False,
-        sa_column=Column(Boolean, nullable=False, server_default="0", index=True),
+        sa_column=Column(Boolean, nullable=False, server_default="0"),
         description="Flag indicating transfer has been processed",
     )
 
